@@ -1,0 +1,1090 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>videoTrimmer — Shorts Splitter & YouTube Uploader</title>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --surface: #131822;
+      --surface-2: #1b2230;
+      --border: #263043;
+      --text: #e6ecf5;
+      --muted: #8b98b0;
+      --accent: #ff3b5c;
+      --accent-hover: #ff5572;
+      --blue: #4f8cff;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --radius: 12px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 14px;
+      line-height: 1.45;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 22px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 16px;
+      letter-spacing: -0.2px;
+    }
+    .brand-icon {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, var(--accent), #ff7b54);
+      display: grid;
+      place-items: center;
+      font-size: 15px;
+    }
+    .header-meta {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .pill.ok { color: var(--green); border-color: rgba(34, 197, 94, 0.35); background: rgba(34, 197, 94, 0.1); }
+    .pill.warn { color: var(--amber); border-color: rgba(245, 158, 11, 0.35); background: rgba(245, 158, 11, 0.1); }
+    .pill.err { color: var(--red); border-color: rgba(239, 68, 68, 0.35); background: rgba(239, 68, 68, 0.1); }
+    .pill.run { color: var(--blue); border-color: rgba(79, 140, 255, 0.4); background: rgba(79, 140, 255, 0.12); }
+
+    main {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 18px 20px 40px;
+      display: grid;
+      grid-template-columns: minmax(380px, 1.05fr) minmax(360px, 1fr);
+      gap: 18px;
+      align-items: start;
+    }
+    @media (max-width: 920px) {
+      main { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      margin-bottom: 14px;
+    }
+    .card h2 {
+      margin: 0 0 12px;
+      font-size: 13px;
+      text-transform: uppercase;
+      letter-spacing: 0.7px;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .mode-tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      background: var(--bg);
+      padding: 4px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      margin-bottom: 14px;
+    }
+    .mode-tab {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      padding: 8px 10px;
+      border-radius: 7px;
+      font-weight: 600;
+      font-size: 13px;
+      cursor: pointer;
+      transition: 0.15s ease;
+    }
+    .mode-tab:hover { color: var(--text); }
+    .mode-tab.active {
+      background: var(--surface-2);
+      color: var(--text);
+      box-shadow: 0 1px 4px rgba(0,0,0,0.35);
+    }
+
+    .field { margin-bottom: 11px; }
+    .field:last-child { margin-bottom: 0; }
+    label {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    input[type="text"],
+    input[type="number"],
+    select,
+    textarea {
+      width: 100%;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 13px;
+      font-family: inherit;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+    input:focus, select:focus, textarea:focus {
+      border-color: var(--blue);
+    }
+    textarea { resize: vertical; min-height: 54px; }
+
+    .input-row {
+      display: flex;
+      gap: 6px;
+    }
+    .input-row input { flex: 1; }
+
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      color: var(--text);
+      cursor: pointer;
+      margin-top: 6px;
+    }
+    .checkbox-row input { width: auto; accent-color: var(--accent); }
+
+    button {
+      font-family: inherit;
+      cursor: pointer;
+      border-radius: 8px;
+      font-weight: 600;
+      font-size: 13px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      padding: 8px 12px;
+      transition: 0.15s;
+    }
+    button:hover:not(:disabled) { border-color: #3d4d6b; background: #232c3d; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    button.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
+    button.danger {
+      background: rgba(239, 68, 68, 0.15);
+      border-color: rgba(239, 68, 68, 0.45);
+      color: #fca5a5;
+    }
+    button.danger:hover:not(:disabled) { background: rgba(239, 68, 68, 0.25); }
+    button.small { padding: 4px 9px; font-size: 12px; }
+
+    .actions {
+      display: flex;
+      gap: 10px;
+      margin-top: 4px;
+    }
+    .actions button.primary { flex: 1; padding: 11px 16px; font-size: 14px; }
+
+    .probe-bar {
+      display: none;
+      margin-top: 8px;
+      padding: 9px 11px;
+      border-radius: 8px;
+      background: rgba(79, 140, 255, 0.08);
+      border: 1px solid rgba(79, 140, 255, 0.28);
+      font-size: 12px;
+      gap: 12px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .probe-bar.visible { display: flex; }
+    .probe-stat strong { color: var(--text); }
+    .probe-stat { color: var(--muted); }
+    .probe-highlight {
+      margin-left: auto;
+      font-weight: 700;
+      color: var(--accent);
+    }
+
+    details {
+      margin-top: 10px;
+      border-top: 1px solid var(--border);
+      padding-top: 8px;
+    }
+    summary {
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted);
+      user-select: none;
+    }
+    details[open] summary { margin-bottom: 10px; color: var(--text); }
+
+    .progress-wrap {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      height: 12px;
+      overflow: hidden;
+      margin: 10px 0 8px;
+    }
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--accent), #ff7b54);
+      transition: width 0.25s ease;
+    }
+    .progress-meta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .log-box {
+      background: #080a0f;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      height: 260px;
+      overflow-y: auto;
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.5;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .log-line { margin: 0; color: #c7d2e4; }
+    .log-line.trim { color: #7dd3fc; }
+    .log-line.upload { color: #c4b5fd; }
+    .log-line.done { color: var(--green); font-weight: 600; }
+    .log-line.err { color: #fca5a5; }
+    .log-line.cmd { color: #64748b; }
+
+    .clips-list {
+      max-height: 280px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .clip-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 10px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 12px;
+    }
+    .clip-info { display: flex; flex-direction: column; min-width: 0; }
+    .clip-name { font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .clip-sub { color: var(--muted); font-size: 11px; }
+    .clip-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .clip-link {
+      color: var(--green);
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 11px;
+    }
+    .clip-link:hover { text-decoration: underline; }
+
+    .empty-state {
+      text-align: center;
+      color: var(--muted);
+      padding: 20px 10px;
+      font-size: 12px;
+    }
+
+    .hidden { display: none !important; }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.72);
+      display: none;
+      place-items: center;
+      z-index: 100;
+      padding: 16px;
+    }
+    .modal-backdrop.open { display: grid; }
+    .modal {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      width: min(640px, 100%);
+      max-height: 82vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .modal-head {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 700;
+    }
+    .modal-body {
+      padding: 12px 16px;
+      overflow-y: auto;
+      flex: 1;
+    }
+    .modal-foot {
+      padding: 10px 16px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+    .fs-roots { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+    .fs-path {
+      font-family: var(--mono);
+      font-size: 12px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 8px;
+      margin-bottom: 10px;
+      color: var(--muted);
+      word-break: break-all;
+    }
+    .fs-list { display: flex; flex-direction: column; gap: 4px; }
+    .fs-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 10px;
+      border-radius: 7px;
+      background: var(--bg);
+      border: 1px solid transparent;
+      cursor: pointer;
+      font-size: 13px;
+    }
+    .fs-item:hover { border-color: var(--blue); background: var(--surface-2); }
+    .fs-item .size { color: var(--muted); font-size: 11px; }
+
+    .preview-video {
+      width: 100%;
+      max-height: 62vh;
+      background: #000;
+      border-radius: 8px;
+    }
+    .secrets-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 11px;
+      border-radius: 8px;
+      background: rgba(245, 158, 11, 0.1);
+      border: 1px solid rgba(245, 158, 11, 0.35);
+      font-size: 12px;
+      margin-bottom: 12px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="brand-icon">✂</div>
+      <span>videoTrimmer</span>
+    </div>
+    <div class="header-meta">
+      <span id="secretsBadge" class="pill warn">Checking YouTube OAuth…</span>
+      <span id="statusBadge" class="pill">Idle</span>
+    </div>
+  </header>
+
+  <main>
+    <!-- LEFT: Controls -->
+    <div>
+      <div class="card">
+        <div class="mode-tabs" role="tablist">
+          <button type="button" class="mode-tab active" data-mode="trim_only">Trim Only</button>
+          <button type="button" class="mode-tab" data-mode="trim_and_upload">Trim &amp; Upload</button>
+          <button type="button" class="mode-tab" data-mode="upload_only">Upload Only</button>
+        </div>
+
+        <div id="inputSection" class="field">
+          <label for="inputPath">Source Video File</label>
+          <div class="input-row">
+            <input id="inputPath" type="text" placeholder="/path/to/video.mp4 or C:\Videos\video.mp4" />
+            <button type="button" id="browseInputBtn">Browse</button>
+          </div>
+          <div id="probeBar" class="probe-bar">
+            <span class="probe-stat">Duration: <strong id="probeDur">-</strong></span>
+            <span class="probe-stat">Res: <strong id="probeRes">-</strong></span>
+            <span class="probe-stat">Size: <strong id="probeSize">-</strong></span>
+            <span class="probe-highlight" id="probeParts">- parts</span>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="outputDir">Output Folder <span style="font-weight:400">(optional, defaults to ./output/&lt;name&gt;)</span></label>
+          <div class="input-row">
+            <input id="outputDir" type="text" placeholder="Auto-filled from video name" />
+            <button type="button" id="browseOutputBtn">Browse</button>
+          </div>
+        </div>
+
+        <div id="trimSettingsSection">
+          <div class="grid-2">
+            <div class="field">
+              <label for="interval">Clip Interval (seconds)</label>
+              <input id="interval" type="number" min="1" step="1" value="30" />
+            </div>
+            <div class="field">
+              <label for="aspect">Shorts Aspect Ratio</label>
+              <select id="aspect">
+                <option value="blur" selected>9:16 Blurred BG (Recommended)</option>
+                <option value="crop">9:16 Center Crop</option>
+                <option value="original">Original Aspect Ratio</option>
+              </select>
+            </div>
+          </div>
+
+          <label id="fastCopyRow" class="checkbox-row hidden">
+            <input type="checkbox" id="fastCopy" />
+            <span>Fast stream copy (<code>-c copy</code>, no re-encode, keyframe-aligned)</span>
+          </label>
+
+          <details>
+            <summary>Advanced Trim Options</summary>
+            <div class="grid-3">
+              <div class="field">
+                <label for="startPart">Start Part</label>
+                <input id="startPart" type="number" min="1" value="1" />
+              </div>
+              <div class="field">
+                <label for="endPart">End Part (optional)</label>
+                <input id="endPart" type="number" min="1" placeholder="All" />
+              </div>
+              <div class="field">
+                <label for="minDuration">Min Trailing (s)</label>
+                <input id="minDuration" type="number" min="0" step="0.5" value="3" />
+              </div>
+            </div>
+            <div class="grid-2">
+              <div class="field">
+                <label for="preset">x264 Preset</label>
+                <select id="preset">
+                  <option value="ultrafast">ultrafast</option>
+                  <option value="superfast">superfast</option>
+                  <option value="veryfast" selected>veryfast (balanced)</option>
+                  <option value="fast">fast</option>
+                  <option value="medium">medium (higher quality)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="crf">Quality CRF (18–28)</label>
+                <input id="crf" type="number" min="14" max="35" value="23" />
+              </div>
+            </div>
+            <label class="checkbox-row">
+              <input type="checkbox" id="overwrite" />
+              <span>Overwrite already-trimmed clips</span>
+            </label>
+          </details>
+        </div>
+      </div>
+
+      <!-- YouTube Upload Card -->
+      <div id="uploadCard" class="card hidden">
+        <h2>
+          <span>YouTube Shorts Upload</span>
+          <button type="button" class="small" id="uploadSecretsBtn">Load client_secrets.json</button>
+          <input type="file" id="secretsFileInput" accept=".json" class="hidden" />
+        </h2>
+
+        <div id="secretsBanner" class="secrets-banner hidden">
+          <span><strong>client_secrets.json</strong> not found yet. Upload it from Google Cloud Console before uploading to YouTube.</span>
+        </div>
+
+        <div class="grid-2">
+          <div class="field">
+            <label for="baseName">Video Base Name (<code>{name}</code>)</label>
+            <input id="baseName" type="text" placeholder="Auto from filename" />
+          </div>
+          <div class="field">
+            <label for="privacy">Privacy Status</label>
+            <select id="privacy">
+              <option value="private" selected>Private (Safe default)</option>
+              <option value="unlisted">Unlisted</option>
+              <option value="public">Public</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="titleTemplate">Title Template</label>
+          <input id="titleTemplate" type="text" value="{name} - Part {part}/{total} #Shorts" />
+        </div>
+
+        <div class="field">
+          <label for="description">Description Template</label>
+          <textarea id="description">Part {part} of {total} #Shorts</textarea>
+        </div>
+
+        <div class="grid-3">
+          <div class="field">
+            <label for="tags">Tags (comma-sep)</label>
+            <input id="tags" type="text" value="shorts,reels" />
+          </div>
+          <div class="field">
+            <label for="maxUploads">Max Uploads / Run</label>
+            <input id="maxUploads" type="number" min="1" value="6" />
+          </div>
+          <div class="field">
+            <label for="delay">Delay Between (s)</label>
+            <input id="delay" type="number" min="0" value="5" />
+          </div>
+        </div>
+
+        <details>
+          <summary>Scheduling &amp; Cleanup</summary>
+          <div class="grid-2">
+            <div class="field">
+              <label for="scheduleStart">Schedule Start (UTC ISO-8601)</label>
+              <input id="scheduleStart" type="text" placeholder="e.g. 2026-12-20T12:00:00Z" />
+            </div>
+            <div class="field">
+              <label for="scheduleInterval">Publish Every (minutes)</label>
+              <input id="scheduleInterval" type="number" min="5" value="60" />
+            </div>
+          </div>
+          <label class="checkbox-row">
+            <input type="checkbox" id="madeForKids" />
+            <span>Made for kids</span>
+          </label>
+          <label class="checkbox-row">
+            <input type="checkbox" id="deleteAfterUpload" />
+            <span>Delete local clip file after successful upload</span>
+          </label>
+        </details>
+      </div>
+
+      <div class="actions">
+        <button type="button" id="startBtn" class="primary">Start Trimming</button>
+        <button type="button" id="stopBtn" class="danger" disabled>Stop</button>
+      </div>
+    </div>
+
+    <!-- RIGHT: Progress, Logs, Output Clips -->
+    <div>
+      <div class="card">
+        <h2>
+          <span>Progress</span>
+          <span id="stageLabel" style="text-transform:none;font-weight:600;color:var(--text)">Ready</span>
+        </h2>
+        <div class="progress-wrap">
+          <div id="progressFill" class="progress-fill"></div>
+        </div>
+        <div class="progress-meta">
+          <span id="progressCount">0 / 0 parts</span>
+          <span id="progressPct">0%</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>
+          <span>Live Output Log</span>
+          <button type="button" class="small" id="clearLogBtn">Clear</button>
+        </h2>
+        <div id="logBox" class="log-box"></div>
+      </div>
+
+      <div class="card">
+        <h2>
+          <span>Generated Clips</span>
+          <button type="button" class="small" id="refreshClipsBtn">Refresh</button>
+        </h2>
+        <div id="clipsList" class="clips-list">
+          <div class="empty-state">Trimmed clips will appear here with inline preview &amp; YouTube status.</div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- File Browser Modal -->
+  <div id="fsModal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-head">
+        <span id="fsModalTitle">Select Video File</span>
+        <button type="button" class="small" id="fsCloseBtn">Close</button>
+      </div>
+      <div class="modal-body">
+        <div id="fsRoots" class="fs-roots"></div>
+        <div id="fsCurrentPath" class="fs-path"></div>
+        <div id="fsEntries" class="fs-list"></div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" id="fsSelectDirBtn" class="primary hidden">Select This Folder</button>
+        <button type="button" id="fsCancelBtn">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Clip Preview Modal -->
+  <div id="previewModal" class="modal-backdrop">
+    <div class="modal" style="width:min(420px, 100%)">
+      <div class="modal-head">
+        <span id="previewTitle">Preview</span>
+        <button type="button" class="small" id="previewCloseBtn">Close</button>
+      </div>
+      <div class="modal-body" style="text-align:center">
+        <video id="previewVideo" class="preview-video" controls autoplay></video>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+
+    const state = {
+      mode: "trim_only",
+      probedDuration: 0,
+      running: false,
+      fsMode: "file", // file | dir
+      fsCurrent: "",
+      hasSecrets: false,
+    };
+
+    function fmtDuration(sec) {
+      sec = Math.max(0, Math.round(sec));
+      const h = Math.floor(sec / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      const s = sec % 60;
+      if (h > 0) return `${h}h ${String(m).padStart(2, "0")}m ${String(s).padStart(2, "0")}s`;
+      return `${m}m ${String(s).padStart(2, "0")}s`;
+    }
+
+    function fmtBytes(b) {
+      if (!b) return "0 B";
+      const units = ["B", "KB", "MB", "GB"];
+      let i = 0;
+      while (b >= 1024 && i < units.length - 1) { b /= 1024; i++; }
+      return `${b.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
+    }
+
+    function updatePartsEstimate() {
+      const interval = parseFloat($("interval").value) || 30;
+      if (state.probedDuration > 0 && interval > 0) {
+        const minDur = parseFloat($("minDuration").value) || 0;
+        const full = Math.floor(state.probedDuration / interval);
+        const rem = state.probedDuration - full * interval;
+        const total = full + (rem >= minDur || full === 0 ? (rem > 0.01 ? 1 : 0) : 0);
+        $("probeParts").textContent = `${total} part${total === 1 ? "" : "s"} × ${interval}s`;
+      }
+    }
+
+    function setMode(mode) {
+      state.mode = mode;
+      document.querySelectorAll(".mode-tab").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.mode === mode);
+      });
+      $("inputSection").classList.toggle("hidden", mode === "upload_only");
+      $("trimSettingsSection").classList.toggle("hidden", mode === "upload_only");
+      $("uploadCard").classList.toggle("hidden", mode === "trim_only");
+
+      const labels = {
+        trim_only: "Start Trimming",
+        trim_and_upload: "Start Trim & Upload",
+        upload_only: "Start Uploading",
+      };
+      $("startBtn").textContent = labels[mode];
+    }
+
+    function setSecretsStatus(hasSecrets, hasToken) {
+      state.hasSecrets = hasSecrets;
+      const badge = $("secretsBadge");
+      if (hasSecrets) {
+        badge.className = "pill ok";
+        badge.textContent = hasToken ? "YouTube OAuth Ready" : "client_secrets.json Ready";
+      } else {
+        badge.className = "pill warn";
+        badge.textContent = "No client_secrets.json";
+      }
+      $("secretsBanner").classList.toggle("hidden", hasSecrets);
+    }
+
+    function updateStatusUI(s) {
+      state.running = !!s.running;
+      $("startBtn").disabled = state.running;
+      $("stopBtn").disabled = !state.running;
+
+      const badge = $("statusBadge");
+      const phaseMap = {
+        idle: ["Idle", "pill"],
+        running: ["Running", "pill run"],
+        done: ["Completed", "pill ok"],
+        quota: ["Quota Paused", "pill warn"],
+        stopped: ["Stopped", "pill warn"],
+        error: ["Error", "pill err"],
+      };
+      const [label, cls] = phaseMap[s.phase] || ["Idle", "pill"];
+      badge.textContent = label;
+      badge.className = cls;
+
+      const cur = s.current || 0;
+      const tot = s.total || 0;
+      const pct = tot > 0 ? Math.min(100, Math.round((cur / tot) * 100)) : (s.phase === "done" ? 100 : 0);
+      $("progressFill").style.width = `${pct}%`;
+      $("progressCount").textContent = `${cur} / ${tot} parts`;
+      $("progressPct").textContent = `${pct}%`;
+
+      if (s.running) {
+        $("stageLabel").textContent = s.stage === "upload" ? "Uploading to YouTube…" : "Trimming clips…";
+      } else if (s.phase === "done") {
+        $("stageLabel").textContent = "Finished";
+      } else if (s.phase === "quota") {
+        $("stageLabel").textContent = "Daily quota reached (resumable)";
+      } else if (s.phase === "stopped") {
+        $("stageLabel").textContent = "Cancelled";
+      } else if (s.phase === "error") {
+        $("stageLabel").textContent = `Failed (exit ${s.exit_code ?? "?"})`;
+      } else {
+        $("stageLabel").textContent = "Ready";
+      }
+    }
+
+    function appendLog(line) {
+      const box = $("logBox");
+      const p = document.createElement("p");
+      p.className = "log-line";
+      if (line.startsWith("$ ")) p.classList.add("cmd");
+      else if (line.includes("[trim]")) p.classList.add("trim");
+      else if (line.includes("[upload]")) p.classList.add("upload");
+      else if (line.includes("[done]")) p.classList.add("done");
+      else if (line.includes("[error]") || line.includes("[quota]") || line.includes("Error:")) p.classList.add("err");
+      p.textContent = line;
+      box.appendChild(p);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    async function probeInputPath() {
+      const path = $("inputPath").value.trim();
+      if (!path) {
+        $("probeBar").classList.remove("visible");
+        state.probedDuration = 0;
+        return;
+      }
+      try {
+        const res = await fetch(`/api/probe?path=${encodeURIComponent(path)}`);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Probe failed");
+        state.probedDuration = data.duration;
+        $("probeDur").textContent = fmtDuration(data.duration);
+        $("probeRes").textContent = data.width ? `${data.width}×${data.height}` : "N/A";
+        $("probeSize").textContent = fmtBytes(data.size_bytes);
+        $("probeBar").classList.add("visible");
+        updatePartsEstimate();
+        if (!$("outputDir").value.trim()) {
+          $("outputDir").value = data.default_output_dir;
+        }
+        if (!$("baseName").value.trim()) {
+          $("baseName").value = data.stem;
+        }
+        refreshClips();
+      } catch (e) {
+        $("probeBar").classList.remove("visible");
+        state.probedDuration = 0;
+      }
+    }
+
+    async function refreshClips() {
+      const dir = $("outputDir").value.trim();
+      const container = $("clipsList");
+      if (!dir) {
+        container.innerHTML = `<div class="empty-state">Select a video or output folder to view clips.</div>`;
+        return;
+      }
+      try {
+        const res = await fetch(`/api/clips?dir=${encodeURIComponent(dir)}`);
+        const data = await res.json();
+        if (!data.clips || data.clips.length === 0) {
+          container.innerHTML = `<div class="empty-state">No part_*.mp4 clips found in this folder yet.</div>`;
+          return;
+        }
+        container.innerHTML = "";
+        for (const clip of data.clips) {
+          const item = document.createElement("div");
+          item.className = "clip-item";
+          const linkHtml = clip.uploaded && clip.youtube_url
+            ? `<a class="clip-link" href="${clip.youtube_url}" target="_blank" rel="noopener">YouTube Short ↗</a>`
+            : "";
+          item.innerHTML = `
+            <div class="clip-info">
+              <span class="clip-name">${clip.name}</span>
+              <span class="clip-sub">Part ${clip.part} · ${fmtBytes(clip.size_bytes)}${clip.uploaded ? " · Uploaded" : ""}</span>
+            </div>
+            <div class="clip-actions">
+              ${linkHtml}
+              <button type="button" class="small">Preview</button>
+            </div>
+          `;
+          item.querySelector("button").addEventListener("click", () => openPreview(clip));
+          container.appendChild(item);
+        }
+      } catch (e) {
+        container.innerHTML = `<div class="empty-state">Could not read clips folder.</div>`;
+      }
+    }
+
+    function openPreview(clip) {
+      $("previewTitle").textContent = clip.name;
+      $("previewVideo").src = `/api/video?path=${encodeURIComponent(clip.path)}`;
+      $("previewModal").classList.add("open");
+    }
+
+    function closePreview() {
+      $("previewVideo").pause();
+      $("previewVideo").removeAttribute("src");
+      $("previewVideo").load();
+      $("previewModal").classList.remove("open");
+    }
+
+    // File browser modal
+    async function loadFs(path) {
+      const dirsOnly = state.fsMode === "dir" ? "1" : "0";
+      const res = await fetch(`/api/fs?path=${encodeURIComponent(path || "")}&dirs=${dirsOnly}`);
+      const data = await res.json();
+      state.fsCurrent = data.current;
+      $("fsCurrentPath").textContent = data.current;
+
+      const rootsEl = $("fsRoots");
+      rootsEl.innerHTML = "";
+      for (const r of data.roots || []) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "small";
+        b.textContent = r;
+        b.onclick = () => loadFs(r);
+        rootsEl.appendChild(b);
+      }
+
+      const listEl = $("fsEntries");
+      listEl.innerHTML = "";
+
+      if (data.parent) {
+        const up = document.createElement("div");
+        up.className = "fs-item";
+        up.innerHTML = `<span>📁 .. (Up)</span><span class="size">Parent</span>`;
+        up.onclick = () => loadFs(data.parent);
+        listEl.appendChild(up);
+      }
+
+      for (const entry of data.entries || []) {
+        const row = document.createElement("div");
+        row.className = "fs-item";
+        if (entry.is_dir) {
+          row.innerHTML = `<span>📁 ${entry.name}</span><span class="size">Folder</span>`;
+          row.onclick = () => loadFs(entry.path);
+        } else {
+          row.innerHTML = `<span>🎬 ${entry.name}</span><span class="size">${fmtBytes(entry.size_bytes)}</span>`;
+          row.onclick = () => {
+            $("inputPath").value = entry.path;
+            $("fsModal").classList.remove("open");
+            probeInputPath();
+          };
+        }
+        listEl.appendChild(row);
+      }
+
+      if (!data.entries || data.entries.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "empty-state";
+        empty.textContent = state.fsMode === "dir" ? "No subfolders here." : "No video files or folders here.";
+        listEl.appendChild(empty);
+      }
+    }
+
+    function openFsModal(mode) {
+      state.fsMode = mode;
+      $("fsModalTitle").textContent = mode === "dir" ? "Select Output Folder" : "Select Source Video";
+      $("fsSelectDirBtn").classList.toggle("hidden", mode !== "dir");
+      const startPath = mode === "dir" ? $("outputDir").value.trim() : $("inputPath").value.trim();
+      $("fsModal").classList.add("open");
+      loadFs(startPath);
+    }
+
+    // Event bindings
+    document.querySelectorAll(".mode-tab").forEach((btn) => {
+      btn.addEventListener("click", () => setMode(btn.dataset.mode));
+    });
+
+    $("aspect").addEventListener("change", () => {
+      $("fastCopyRow").classList.toggle("hidden", $("aspect").value !== "original");
+    });
+
+    $("interval").addEventListener("input", updatePartsEstimate);
+    $("minDuration").addEventListener("input", updatePartsEstimate);
+    $("inputPath").addEventListener("change", probeInputPath);
+    $("outputDir").addEventListener("change", refreshClips);
+
+    $("browseInputBtn").addEventListener("click", () => openFsModal("file"));
+    $("browseOutputBtn").addEventListener("click", () => openFsModal("dir"));
+    $("fsCloseBtn").addEventListener("click", () => $("fsModal").classList.remove("open"));
+    $("fsCancelBtn").addEventListener("click", () => $("fsModal").classList.remove("open"));
+    $("fsSelectDirBtn").addEventListener("click", () => {
+      $("outputDir").value = state.fsCurrent;
+      $("fsModal").classList.remove("open");
+      refreshClips();
+    });
+
+    $("previewCloseBtn").addEventListener("click", closePreview);
+    $("previewModal").addEventListener("click", (e) => {
+      if (e.target === $("previewModal")) closePreview();
+    });
+
+    $("clearLogBtn").addEventListener("click", () => { $("logBox").innerHTML = ""; });
+    $("refreshClipsBtn").addEventListener("click", refreshClips);
+
+    $("uploadSecretsBtn").addEventListener("click", () => $("secretsFileInput").click());
+    $("secretsFileInput").addEventListener("change", async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const content = await file.text();
+      const res = await fetch("/api/secrets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content }),
+      });
+      const data = await res.json();
+      if (res.ok && data.ok) {
+        setSecretsStatus(true, false);
+        appendLog("[ui] Saved client_secrets.json successfully.");
+      } else {
+        alert(data.error || "Invalid client_secrets.json");
+      }
+      e.target.value = "";
+    });
+
+    $("startBtn").addEventListener("click", async () => {
+      const payload = {
+        mode: state.mode,
+        input: $("inputPath").value.trim(),
+        output_dir: $("outputDir").value.trim(),
+        interval: $("interval").value,
+        aspect: $("aspect").value,
+        fast_copy: $("fastCopy").checked,
+        start_part: $("startPart").value,
+        end_part: $("endPart").value,
+        min_duration: $("minDuration").value,
+        preset: $("preset").value,
+        crf: $("crf").value,
+        overwrite: $("overwrite").checked,
+        name: $("baseName").value.trim(),
+        title_template: $("titleTemplate").value,
+        description: $("description").value,
+        tags: $("tags").value,
+        privacy: $("privacy").value,
+        max_uploads: $("maxUploads").value,
+        delay: $("delay").value,
+        schedule_start: $("scheduleStart").value.trim(),
+        schedule_interval_min: $("scheduleInterval").value,
+        made_for_kids: $("madeForKids").checked,
+        delete_after_upload: $("deleteAfterUpload").checked,
+      };
+
+      const res = await fetch("/api/start", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        appendLog(`[error] ${data.error || "Failed to start"}`);
+      } else {
+        $("logBox").innerHTML = "";
+        updateStatusUI(data.status);
+      }
+    });
+
+    $("stopBtn").addEventListener("click", async () => {
+      await fetch("/api/stop", { method: "POST" });
+    });
+
+    // Init + SSE stream
+    async function init() {
+      const res = await fetch("/api/config");
+      const cfg = await res.json();
+      setSecretsStatus(cfg.has_client_secrets, cfg.has_token);
+      if (cfg.status) {
+        updateStatusUI(cfg.status);
+        if (cfg.status.output_dir && !$("outputDir").value) {
+          $("outputDir").value = cfg.status.output_dir;
+          refreshClips();
+        }
+        (cfg.status.logs || []).forEach(appendLog);
+      }
+
+      const es = new EventSource("/api/stream");
+      es.onmessage = (ev) => {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === "log") {
+          appendLog(msg.line);
+        } else if (msg.type === "progress") {
+          updateStatusUI(msg);
+        } else if (msg.type === "state") {
+          updateStatusUI(msg);
+          if (msg.output_dir) {
+            $("outputDir").value = msg.output_dir;
+          }
+          if (!msg.running) {
+            refreshClips();
+          }
+        }
+      };
+    }
+
+    init();
+  </script>
+</body>
+</html>

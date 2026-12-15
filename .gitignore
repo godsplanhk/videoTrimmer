@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+client_secrets.json
+token.json
+output/
+upload_state.json
+dist/
+*.mp4
+*.mkv
+*.mov
+*.webm
