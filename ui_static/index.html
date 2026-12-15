@@ -428,6 +428,48 @@
       font-size: 12px;
       margin-bottom: 12px;
     }
+    .overlay-section {
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+    .overlay-preview {
+      margin-top: 8px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, #1b2436, #0f141f);
+      border: 1px solid var(--border);
+      padding: 14px 12px;
+      min-height: 68px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+    }
+    .overlay-preview-chip {
+      display: inline-block;
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-weight: 700;
+      white-space: pre-wrap;
+      line-height: 1.3;
+      text-shadow: 0 1px 4px rgba(0,0,0,0.9);
+      max-width: 100%;
+      word-break: break-word;
+    }
+    .color-input-row {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+    .color-input-row input[type="color"] {
+      width: 36px;
+      height: 34px;
+      padding: 2px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      cursor: pointer;
+    }
   </style>
 </head>
 <body>
@@ -494,6 +536,60 @@
             <input type="checkbox" id="fastCopy" />
             <span>Fast stream copy (<code>-c copy</code>, no re-encode, keyframe-aligned)</span>
           </label>
+
+          <!-- Text Overlay on Video -->
+          <div class="overlay-section">
+            <div class="field">
+              <label for="overlayPreset">Text Overlay on Video</label>
+              <select id="overlayPreset">
+                <option value="none" selected>None (No text on video)</option>
+                <option value="name_part">Video Name + Part ({name}\nPart {part}/{total})</option>
+                <option value="title">Video Title ({title})</option>
+                <option value="custom">Custom Text…</option>
+              </select>
+            </div>
+
+            <div id="overlayControls" class="hidden">
+              <div class="field">
+                <label for="overlayText">Overlay Text <span style="font-weight:400">(placeholders: <code>{name}</code>, <code>{part}</code>, <code>{total}</code>, <code>{title}</code>)</span></label>
+                <textarea id="overlayText" rows="2" placeholder="e.g. {name}&#10;Part {part}/{total}"></textarea>
+              </div>
+              <div class="grid-3">
+                <div class="field">
+                  <label for="overlayPosition">Position</label>
+                  <select id="overlayPosition">
+                    <option value="top" selected>Top (Safe Zone)</option>
+                    <option value="center">Center</option>
+                    <option value="bottom">Bottom (Above UI)</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="overlaySize">Font Size (px)</label>
+                  <input id="overlaySize" type="number" min="18" max="120" value="52" />
+                </div>
+                <div class="field">
+                  <label for="overlayColor">Text Color</label>
+                  <div class="color-input-row">
+                    <input id="overlayColorPicker" type="color" value="#ffffff" />
+                    <input id="overlayColor" type="text" value="white" />
+                  </div>
+                </div>
+              </div>
+              <div class="field">
+                <label for="overlayBg">Background Box</label>
+                <select id="overlayBg">
+                  <option value="black@0.55" selected>Semi-transparent Black</option>
+                  <option value="black@0.85">Solid Dark Box</option>
+                  <option value="#e11d48@0.85">Red Highlight Box</option>
+                  <option value="#2563eb@0.85">Blue Highlight Box</option>
+                  <option value="none">None (Text + Dark Outline Only)</option>
+                </select>
+              </div>
+              <div class="overlay-preview">
+                <span id="overlayPreviewChip" class="overlay-preview-chip"></span>
+              </div>
+            </div>
+          </div>
 
           <details>
             <summary>Advanced Trim Options</summary>
@@ -721,6 +817,7 @@
         const rem = state.probedDuration - full * interval;
         const total = full + (rem >= minDur || full === 0 ? (rem > 0.01 ? 1 : 0) : 0);
         $("probeParts").textContent = `${total} part${total === 1 ? "" : "s"} × ${interval}s`;
+        if (typeof updateOverlayPreview === "function") updateOverlayPreview();
       }
     }
 
@@ -963,6 +1060,69 @@
       $("fastCopyRow").classList.toggle("hidden", $("aspect").value !== "original");
     });
 
+    function updateOverlayPreview() {
+      const preset = $("overlayPreset").value;
+      const show = preset !== "none";
+      $("overlayControls").classList.toggle("hidden", !show);
+      if (!show) return;
+
+      const raw = $("overlayText").value || "";
+      const name = $("baseName").value.trim() || "My Video";
+      const totalText = $("probeParts").textContent.match(/^(\d+)/);
+      const total = totalText ? totalText[1] : "10";
+      const titleRaw = ($("titleTemplate").value || "{name} - Part {part}/{total}")
+        .replace(/\{name\}/g, name)
+        .replace(/\{part\}/g, "1")
+        .replace(/\{total\}/g, total)
+        .replace(/\s*#shorts\b/gi, "")
+        .trim();
+      const rendered = raw
+        .replace(/\\n/g, "\n")
+        .replace(/\{name\}/g, name)
+        .replace(/\{part\}/g, "1")
+        .replace(/\{total\}/g, total)
+        .replace(/\{title\}/g, titleRaw);
+
+      const chip = $("overlayPreviewChip");
+      chip.textContent = rendered || "(Empty overlay text)";
+      chip.style.color = $("overlayColor").value.trim() || "white";
+      const sz = Math.max(12, Math.min(24, Math.round((parseInt($("overlaySize").value, 10) || 52) * 0.3)));
+      chip.style.fontSize = `${sz}px`;
+
+      const bg = $("overlayBg").value;
+      const bgMap = {
+        "black@0.55": "rgba(0,0,0,0.55)",
+        "black@0.85": "rgba(0,0,0,0.85)",
+        "#e11d48@0.85": "rgba(225,29,72,0.85)",
+        "#2563eb@0.85": "rgba(37,99,235,0.85)",
+        "none": "transparent",
+      };
+      chip.style.background = bgMap[bg] || "rgba(0,0,0,0.55)";
+    }
+
+    $("overlayPreset").addEventListener("change", () => {
+      const v = $("overlayPreset").value;
+      if (v === "name_part") {
+        $("overlayText").value = "{name}\nPart {part}/{total}";
+      } else if (v === "title") {
+        $("overlayText").value = "{title}";
+      } else if (v === "custom" && !$("overlayText").value.trim()) {
+        $("overlayText").value = "Follow for Part {part}!";
+      } else if (v === "none") {
+        $("overlayText").value = "";
+      }
+      updateOverlayPreview();
+    });
+
+    $("overlayColorPicker").addEventListener("input", () => {
+      $("overlayColor").value = $("overlayColorPicker").value;
+      updateOverlayPreview();
+    });
+    ["overlayText", "overlaySize", "overlayColor", "overlayBg", "baseName", "titleTemplate"].forEach((id) => {
+      $(id).addEventListener("input", updateOverlayPreview);
+      $(id).addEventListener("change", updateOverlayPreview);
+    });
+
     $("interval").addEventListener("input", updatePartsEstimate);
     $("minDuration").addEventListener("input", updatePartsEstimate);
     $("inputPath").addEventListener("change", probeInputPath);
@@ -1020,6 +1180,11 @@
         preset: $("preset").value,
         crf: $("crf").value,
         overwrite: $("overwrite").checked,
+        overlay_text: $("overlayPreset").value === "none" ? "" : $("overlayText").value,
+        overlay_position: $("overlayPosition").value,
+        overlay_size: $("overlaySize").value,
+        overlay_color: $("overlayColor").value.trim(),
+        overlay_bg: $("overlayBg").value,
         name: $("baseName").value.trim(),
         title_template: $("titleTemplate").value,
         description: $("description").value,

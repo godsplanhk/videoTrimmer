@@ -8,12 +8,16 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import functools
 import json
 import math
 import os
 import random
+import re
 import subprocess
 import sys
+import tempfile
+import textwrap
 import time
 from pathlib import Path
 from typing import Any
@@ -43,6 +47,137 @@ def probe_duration(video_path: Path) -> float:
     return float(result.stdout.strip())
 
 
+@functools.lru_cache(maxsize=1)
+def find_default_font() -> Path | None:
+    """Locate a bold sans-serif system font across Windows, Linux, and macOS."""
+    candidates = [
+        # Windows
+        Path("C:/Windows/Fonts/arialbd.ttf"),
+        Path("C:/Windows/Fonts/segoeuib.ttf"),
+        Path("C:/Windows/Fonts/calibrib.ttf"),
+        Path("C:/Windows/Fonts/arial.ttf"),
+        # Linux
+        Path("/usr/share/fonts/liberation/LiberationSans-Bold.ttf"),
+        Path("/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"),
+        Path("/usr/share/fonts/TTF/DejaVuSans-Bold.ttf"),
+        Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"),
+        Path("/usr/share/fonts/noto/NotoSans-Bold.ttf"),
+        Path("/usr/share/fonts/TTF/DejaVuSans.ttf"),
+        Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+        # macOS
+        Path("/Library/Fonts/Arial Bold.ttf"),
+        Path("/System/Library/Fonts/Supplemental/Arial Bold.ttf"),
+        Path("/System/Library/Fonts/Helvetica.ttc"),
+    ]
+    for path in candidates:
+        if path.is_file():
+            return path
+
+    # Linux fontconfig fallback
+    try:
+        res = subprocess.run(
+            ["fc-match", "-f", "%{file}", "sans-serif:bold"],
+            capture_output=True,
+            text=True,
+            timeout=3,
+        )
+        if res.returncode == 0 and res.stdout.strip():
+            p = Path(res.stdout.strip())
+            if p.is_file():
+                return p
+    except Exception:
+        pass
+    return None
+
+
+@functools.lru_cache(maxsize=1)
+def supports_drawtext_align() -> bool:
+    """Return True if the installed ffmpeg build supports drawtext text_align."""
+    try:
+        res = subprocess.run(
+            ["ffmpeg", "-hide_banner", "-h", "filter=drawtext"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        return "text_align" in res.stdout
+    except Exception:
+        return False
+
+
+def escape_ffmpeg_path(path: Path) -> str:
+    """Escape a filesystem path for use inside an ffmpeg filter option value."""
+    s = path.resolve().as_posix()
+    s = s.replace("\\", "/")
+    s = s.replace(":", r"\:")
+    s = s.replace("'", r"\'")
+    return s
+
+
+def wrap_overlay_text(text: str, font_size: int, canvas_width: int = 1080) -> str:
+    """Wrap overlay text to fit safely within canvas_width while preserving explicit newlines."""
+    # Interpret literal "\n" sequences from CLI/UI inputs as real line breaks
+    normalized = text.replace("\\n", "\n")
+    usable_px = max(300, int(canvas_width * 0.84))
+    max_chars = max(12, int(usable_px / max(12, font_size * 0.58)))
+    wrapped_lines: list[str] = []
+    for raw_line in normalized.splitlines():
+        stripped = raw_line.strip()
+        if not stripped:
+            wrapped_lines.append("")
+        else:
+            wrapped_lines.extend(
+                textwrap.wrap(
+                    stripped,
+                    width=max_chars,
+                    break_long_words=True,
+                    break_on_hyphens=True,
+                )
+            )
+    return "\n".join(wrapped_lines)
+
+
+def build_drawtext_filter(
+    text_file: Path,
+    position: str,
+    font_size: int,
+    font_color: str,
+    box_bg: str,
+    font_path: Path | None,
+) -> str:
+    """Construct a cross-platform ffmpeg drawtext filter using textfile= for safe UTF-8 text."""
+    y_map = {
+        "top": "h*0.11",
+        "center": "(h-text_h)/2",
+        "bottom": "h*0.76-text_h/2",
+    }
+    y_expr = y_map.get(position, y_map["top"])
+
+    opts = [
+        f"textfile='{escape_ffmpeg_path(text_file)}'",
+        "expansion=none",
+        f"fontsize={font_size}",
+        f"fontcolor={font_color}",
+        "x=(w-text_w)/2",
+        f"y={y_expr}",
+        "line_spacing=12",
+        "borderw=3",
+        "bordercolor=black@0.85",
+    ]
+
+    resolved_font = font_path if (font_path and font_path.is_file()) else find_default_font()
+    if resolved_font is not None:
+        opts.insert(0, f"fontfile='{escape_ffmpeg_path(resolved_font)}'")
+
+    if supports_drawtext_align():
+        opts.append("text_align=C")
+
+    if box_bg and box_bg.lower() != "none":
+        opts.extend(["box=1", f"boxcolor={box_bg}", "boxborderw=22"])
+
+    return "drawtext=" + ":".join(opts)
+
+
 def build_ffmpeg_cmd(
     input_path: Path,
     output_path: Path,
@@ -52,8 +187,9 @@ def build_ffmpeg_cmd(
     fast_copy: bool,
     preset: str,
     crf: int,
+    drawtext_filter: str | None = None,
 ) -> list[str]:
-    """Build ffmpeg command for trimming (and optionally converting to 9:16 Shorts)."""
+    """Build ffmpeg command for trimming (and optionally converting to 9:16 Shorts + text overlay)."""
     cmd = [
         "ffmpeg",
         "-y",
@@ -68,7 +204,7 @@ def build_ffmpeg_cmd(
         f"{duration_sec:.3f}",
     ]
 
-    if aspect == "original" and fast_copy:
+    if aspect == "original" and fast_copy and not drawtext_filter:
         cmd.extend(
             [
                 "-map",
@@ -87,17 +223,22 @@ def build_ffmpeg_cmd(
         return cmd
 
     if aspect == "blur":
+        tail = f",setsar=1,{drawtext_filter}[outv]" if drawtext_filter else ",setsar=1[outv]"
         filter_complex = (
             "[0:v]scale=1080:1920:force_original_aspect_ratio=increase,"
             "crop=1080:1920,boxblur=20:5[bg];"
             "[0:v]scale=1080:1920:force_original_aspect_ratio=decrease[fg];"
-            "[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1[outv]"
+            f"[bg][fg]overlay=(W-w)/2:(H-h)/2{tail}"
         )
         cmd.extend(["-filter_complex", filter_complex, "-map", "[outv]", "-map", "0:a:0?"])
     elif aspect == "crop":
         vf = "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1"
+        if drawtext_filter:
+            vf = f"{vf},{drawtext_filter}"
         cmd.extend(["-vf", vf, "-map", "0:v:0", "-map", "0:a:0?"])
     else:
+        if drawtext_filter:
+            cmd.extend(["-vf", drawtext_filter])
         cmd.extend(["-map", "0:v:0", "-map", "0:a:0?"])
 
     cmd.extend(
@@ -134,6 +275,14 @@ def trim_video(
     start_part: int,
     end_part: int | None,
     overwrite: bool,
+    base_name: str = "",
+    title_template: str = "{name} - Part {part}/{total} #Shorts",
+    overlay_text: str | None = None,
+    overlay_position: str = "top",
+    overlay_size: int = 52,
+    overlay_color: str = "white",
+    overlay_bg: str = "black@0.55",
+    overlay_font: Path | None = None,
 ) -> tuple[list[tuple[int, Path]], int]:
     """Split video into fixed-interval segments. Returns (list of (part_num, path), total_parts)."""
     duration = probe_duration(input_path)
@@ -155,10 +304,16 @@ def trim_video(
     total_parts = len(segments)
     width = max(3, len(str(total_parts)))
     output_dir.mkdir(parents=True, exist_ok=True)
+    effective_name = base_name or input_path.stem
+
+    if overlay_text and aspect == "original" and fast_copy:
+        print("[trim] Note: Text overlay requires re-encoding; disabling --fast-copy.")
+        fast_copy = False
 
     print(
         f"[trim] Input: {input_path.name} | Duration: {duration:.2f}s | "
         f"Interval: {interval}s | Total parts: {total_parts} | Aspect: {aspect}"
+        + (f" | Overlay: {overlay_position}" if overlay_text else "")
     )
 
     produced: list[tuple[int, Path]] = []
@@ -178,21 +333,65 @@ def trim_video(
             f"[trim] Creating part {part_num}/{total_parts} "
             f"({seg_start:.1f}s -> {seg_start + seg_len:.1f}s) -> {out_file.name}"
         )
-        cmd = build_ffmpeg_cmd(
-            input_path=input_path,
-            output_path=out_file,
-            start_sec=seg_start,
-            duration_sec=seg_len,
-            aspect=aspect,
-            fast_copy=fast_copy,
-            preset=preset,
-            crf=crf,
-        )
-        res = subprocess.run(cmd, capture_output=True, text=True)
-        if res.returncode != 0:
-            raise RuntimeError(
-                f"ffmpeg failed on part {part_num}: {res.stderr.strip()}"
+
+        tmp_text_file: Path | None = None
+        drawtext_filter: str | None = None
+        try:
+            if overlay_text:
+                clean_title = re.sub(
+                    r"\s*#shorts\b",
+                    "",
+                    title_template.format(
+                        name=effective_name, part=part_num, total=total_parts
+                    ),
+                    flags=re.IGNORECASE,
+                ).strip()
+                rendered = overlay_text.format(
+                    name=effective_name,
+                    part=part_num,
+                    total=total_parts,
+                    title=clean_title,
+                )
+                wrapped = wrap_overlay_text(rendered, font_size=overlay_size)
+                with tempfile.NamedTemporaryFile(
+                    mode="w",
+                    encoding="utf-8",
+                    suffix=".txt",
+                    prefix="vt_overlay_",
+                    delete=False,
+                ) as tf:
+                    tf.write(wrapped)
+                    tmp_text_file = Path(tf.name)
+
+                drawtext_filter = build_drawtext_filter(
+                    text_file=tmp_text_file,
+                    position=overlay_position,
+                    font_size=overlay_size,
+                    font_color=overlay_color,
+                    box_bg=overlay_bg,
+                    font_path=overlay_font,
+                )
+
+            cmd = build_ffmpeg_cmd(
+                input_path=input_path,
+                output_path=out_file,
+                start_sec=seg_start,
+                duration_sec=seg_len,
+                aspect=aspect,
+                fast_copy=fast_copy,
+                preset=preset,
+                crf=crf,
+                drawtext_filter=drawtext_filter,
             )
+            res = subprocess.run(cmd, capture_output=True, text=True)
+            if res.returncode != 0:
+                raise RuntimeError(
+                    f"ffmpeg failed on part {part_num}: {res.stderr.strip()}"
+                )
+        finally:
+            if tmp_text_file and tmp_text_file.exists():
+                tmp_text_file.unlink(missing_ok=True)
+
         produced.append((part_num, out_file))
 
     return produced, total_parts
@@ -434,6 +633,44 @@ def parse_args() -> argparse.Namespace:
         help="Re-trim clips even if part_XXX.mp4 already exists",
     )
 
+    # Text overlay options
+    parser.add_argument(
+        "--overlay-text",
+        default=None,
+        help=(
+            'Burn text onto the video. Supports {name}, {part}, {total}, {title}, and \\n '
+            '(e.g. "{name}\\nPart {part}/{total}" or "{title}")'
+        ),
+    )
+    parser.add_argument(
+        "--overlay-position",
+        choices=["top", "center", "bottom"],
+        default="top",
+        help="Vertical placement for text overlay (default: top)",
+    )
+    parser.add_argument(
+        "--overlay-size",
+        type=int,
+        default=52,
+        help="Font size in pixels for text overlay (default: 52)",
+    )
+    parser.add_argument(
+        "--overlay-color",
+        default="white",
+        help="Text color (name or #RRGGBB, default: white)",
+    )
+    parser.add_argument(
+        "--overlay-bg",
+        default="black@0.55",
+        help='Background box color (e.g. "black@0.55", "red@0.75", or "none", default: black@0.55)',
+    )
+    parser.add_argument(
+        "--overlay-font",
+        type=Path,
+        default=None,
+        help="Optional path to a .ttf/.otf font file (auto-detects system bold sans-serif if omitted)",
+    )
+
     # Mode switches
     parser.add_argument(
         "--trim-only",
@@ -565,6 +802,14 @@ def main() -> int:
             start_part=args.start_part,
             end_part=args.end_part,
             overwrite=args.overwrite,
+            base_name=base_name,
+            title_template=args.title_template,
+            overlay_text=args.overlay_text,
+            overlay_position=args.overlay_position,
+            overlay_size=args.overlay_size,
+            overlay_color=args.overlay_color,
+            overlay_bg=args.overlay_bg,
+            overlay_font=args.overlay_font,
         )
 
     if args.trim_only:

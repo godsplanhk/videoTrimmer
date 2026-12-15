@@ -290,11 +290,26 @@ def build_cli_command(payload: dict[str, Any]) -> tuple[list[str], Path, str | N
     if payload.get("overwrite"):
         cmd.append("--overwrite")
 
+    cmd.extend(["--name", base_name])
+    if payload.get("title_template"):
+        cmd.extend(["--title-template", str(payload["title_template"])])
+
+    # Text overlay options
+    overlay_text = (payload.get("overlay_text") or "").strip()
+    if overlay_text:
+        cmd.extend(["--overlay-text", overlay_text])
+        overlay_pos = payload.get("overlay_position", "top")
+        if overlay_pos in ("top", "center", "bottom"):
+            cmd.extend(["--overlay-position", overlay_pos])
+        if payload.get("overlay_size") not in (None, ""):
+            cmd.extend(["--overlay-size", str(int(payload["overlay_size"]))])
+        if payload.get("overlay_color"):
+            cmd.extend(["--overlay-color", str(payload["overlay_color"]).strip()])
+        if payload.get("overlay_bg"):
+            cmd.extend(["--overlay-bg", str(payload["overlay_bg"]).strip()])
+
     # Upload options
     if mode != "trim_only":
-        cmd.extend(["--name", base_name])
-        if payload.get("title_template"):
-            cmd.extend(["--title-template", str(payload["title_template"])])
         if payload.get("description") is not None:
             cmd.extend(["--description", str(payload["description"])])
         if payload.get("tags") is not None:

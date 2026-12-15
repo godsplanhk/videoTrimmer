@@ -92,6 +92,25 @@ Fast split without re-encoding (keeps original aspect ratio — note: horizontal
 ./setup_and_run.sh -i /path/to/video.mp4 -t 30 --aspect original --fast-copy --trim-only
 ```
 
+### Trim with a title / custom text overlay burned onto the video
+
+Burn the video name + part number (or any custom text) onto the top safe zone of each Short:
+
+```bash
+./setup_and_run.sh \
+  -i /path/to/video.mp4 \
+  -t 30 \
+  --name "My Podcast" \
+  --overlay-text "{name}\nPart {part}/{total}" \
+  --overlay-position top \
+  --overlay-size 52 \
+  --overlay-color white \
+  --overlay-bg "black@0.55" \
+  --trim-only
+```
+
+Placeholders supported in `--overlay-text`: `{name}`, `{part}`, `{total}`, `{title}`, and `\n` for line breaks. You can also configure this visually in the Web UI (`--ui`).
+
 ### Trim and upload to YouTube Shorts
 
 ```bash
