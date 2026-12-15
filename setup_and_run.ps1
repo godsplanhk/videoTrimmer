@@ -37,63 +37,81 @@ function Write-Err {
 function Refresh-PathEnv {
     $machinePath = [System.Environment]::GetEnvironmentVariable("Path", "Machine")
     $userPath = [System.Environment]::GetEnvironmentVariable("Path", "User")
-    $env:Path = "$machinePath;$userPath"
+    $extra = @()
+    $wingetLinks = Join-Path $env:LOCALAPPDATA "Microsoft\WinGet\Links"
+    if (Test-Path $wingetLinks) {
+        $extra += $wingetLinks
+    }
+    $parts = @($machinePath, $userPath) + $extra | Where-Object { $_ }
+    $env:Path = ($parts -join ";")
 }
 
 function Find-HostPython {
-    foreach ($candidate in @("python", "python3")) {
-        $cmd = Get-Command $candidate -ErrorAction SilentlyContinue
-        if ($cmd) {
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        foreach ($candidate in @("python", "python3")) {
+            $cmd = Get-Command $candidate -ErrorAction SilentlyContinue
+            if ($cmd -and $cmd.Source) {
+                try {
+                    $ver = & $cmd.Source --version 2>&1
+                    if ($LASTEXITCODE -eq 0 -and ($ver -match "Python 3\.")) {
+                        return @{ Exe = $cmd.Source; Args = @() }
+                    }
+                } catch {}
+            }
+        }
+        $pyLauncher = Get-Command "py" -ErrorAction SilentlyContinue
+        if ($pyLauncher -and $pyLauncher.Source) {
             try {
-                & $cmd.Source --version *> $null
-                if ($LASTEXITCODE -eq 0) {
-                    return @($cmd.Source)
+                $ver = & $pyLauncher.Source -3 --version 2>&1
+                if ($LASTEXITCODE -eq 0 -and ($ver -match "Python 3\.")) {
+                    return @{ Exe = $pyLauncher.Source; Args = @("-3") }
                 }
             } catch {}
         }
+        return $null
+    } finally {
+        $ErrorActionPreference = $prevEap
     }
-    $pyLauncher = Get-Command "py" -ErrorAction SilentlyContinue
-    if ($pyLauncher) {
-        try {
-            & $pyLauncher.Source -3 --version *> $null
-            if ($LASTEXITCODE -eq 0) {
-                return @($pyLauncher.Source, "-3")
-            }
-        } catch {}
-    }
-    return $null
 }
 
 function Install-MissingTool {
     param([string]$ToolName)
-    if (Get-Command winget -ErrorAction SilentlyContinue) {
-        if ($ToolName -eq "ffmpeg") {
-            winget install --id Gyan.FFmpeg -e --accept-source-agreements --accept-package-agreements
-        } elseif ($ToolName -eq "python") {
-            winget install --id Python.Python.3.12 -e --accept-source-agreements --accept-package-agreements
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        if (Get-Command winget -ErrorAction SilentlyContinue) {
+            if ($ToolName -eq "ffmpeg") {
+                & winget install --id Gyan.FFmpeg -e --accept-source-agreements --accept-package-agreements
+            } elseif ($ToolName -eq "python") {
+                & winget install --id Python.Python.3.12 -e --accept-source-agreements --accept-package-agreements
+            }
+            Refresh-PathEnv
+            return
         }
-        Refresh-PathEnv
-        return
-    }
-    if (Get-Command choco -ErrorAction SilentlyContinue) {
-        if ($ToolName -eq "ffmpeg") {
-            choco install ffmpeg -y
-        } elseif ($ToolName -eq "python") {
-            choco install python -y
+        if (Get-Command choco -ErrorAction SilentlyContinue) {
+            if ($ToolName -eq "ffmpeg") {
+                & choco install ffmpeg -y
+            } elseif ($ToolName -eq "python") {
+                & choco install python -y
+            }
+            Refresh-PathEnv
+            return
         }
-        Refresh-PathEnv
-        return
-    }
-    if (Get-Command scoop -ErrorAction SilentlyContinue) {
-        if ($ToolName -eq "ffmpeg") {
-            scoop install ffmpeg
-        } elseif ($ToolName -eq "python") {
-            scoop install python
+        if (Get-Command scoop -ErrorAction SilentlyContinue) {
+            if ($ToolName -eq "ffmpeg") {
+                & scoop install ffmpeg
+            } elseif ($ToolName -eq "python") {
+                & scoop install python
+            }
+            Refresh-PathEnv
+            return
         }
-        Refresh-PathEnv
-        return
+        throw "No supported Windows package manager (winget, choco, scoop) found. Please install $ToolName manually."
+    } finally {
+        $ErrorActionPreference = $prevEap
     }
-    throw "No supported Windows package manager (winget, choco, scoop) found. Please install $ToolName manually."
 }
 
 function Resolve-VenvPython {
@@ -137,14 +155,21 @@ if ($missingFfmpeg -or $missingPython) {
 # 2. Setup virtual environment
 if (-not (Test-Path $VenvDir)) {
     Write-Log "Creating virtual environment in $VenvDir..."
-    if (Get-Command uv -ErrorAction SilentlyContinue) {
-        & uv venv $VenvDir
-    } elseif ($HostPython.Count -gt 1) {
-        & $HostPython[0] $HostPython[1] -m venv $VenvDir
-    } else {
-        & $HostPython[0] -m venv $VenvDir
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        if (Get-Command uv -ErrorAction SilentlyContinue) {
+            & uv venv $VenvDir
+        } elseif ($HostPython.Args.Count -gt 0) {
+            & $HostPython.Exe $HostPython.Args -m venv $VenvDir
+        } else {
+            & $HostPython.Exe -m venv $VenvDir
+        }
+        $venvExit = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prevEap
     }
-    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    if ($venvExit -ne 0) { exit $venvExit }
 }
 
 $VenvPython = Resolve-VenvPython
@@ -158,13 +183,21 @@ if (Test-Path $DepsStamp) {
 
 if ($ReqHash -ne $CurrentHash) {
     Write-Log "Installing Python dependencies from $ReqFile..."
-    if (Get-Command uv -ErrorAction SilentlyContinue) {
-        & uv pip install --python $VenvPython -r $ReqFile
-    } else {
-        & $VenvPython -m pip install --upgrade pip
-        & $VenvPython -m pip install -r $ReqFile
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        if (Get-Command uv -ErrorAction SilentlyContinue) {
+            & uv pip install --python $VenvPython -r $ReqFile
+            $pipExit = $LASTEXITCODE
+        } else {
+            & $VenvPython -m pip install --upgrade pip
+            & $VenvPython -m pip install -r $ReqFile
+            $pipExit = $LASTEXITCODE
+        }
+    } finally {
+        $ErrorActionPreference = $prevEap
     }
-    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    if ($pipExit -ne 0) { exit $pipExit }
     Set-Content -Path $DepsStamp -Value $ReqHash -NoNewline
 }
 
@@ -172,6 +205,8 @@ if ($SetupOnly) {
     Write-Log "Environment ready at $VenvDir."
     exit 0
 }
+
+$ErrorActionPreference = "Continue"
 
 if ($RunUi) {
     & $VenvPython $UiScript @PassArgs
