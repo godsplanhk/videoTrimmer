@@ -27,6 +27,19 @@ RETRIABLE_STATUS_CODES = {500, 502, 503, 504}
 MAX_UPLOAD_RETRIES = 6
 
 
+def configure_stdio() -> None:
+    """Force UTF-8 stdout/stderr so filenames/titles with emojis never fail on Windows charmap."""
+    for stream in (sys.stdout, sys.stderr):
+        if stream is None or not hasattr(stream, "reconfigure"):
+            continue
+        enc = (getattr(stream, "encoding", None) or "").lower().replace("_", "-")
+        if enc != "utf-8":
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
+
 def probe_duration(video_path: Path) -> float:
     """Return video duration in seconds using ffprobe."""
     cmd = [
@@ -39,7 +52,7 @@ def probe_duration(video_path: Path) -> float:
         "default=noprint_wrappers=1:nokey=1",
         str(video_path),
     ]
-    result = subprocess.run(cmd, capture_output=True, text=True)
+    result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if result.returncode != 0 or not result.stdout.strip():
         raise RuntimeError(
             f"ffprobe failed on '{video_path}': {result.stderr.strip()}"
@@ -79,6 +92,8 @@ def find_default_font() -> Path | None:
             ["fc-match", "-f", "%{file}", "sans-serif:bold"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=3,
         )
         if res.returncode == 0 and res.stdout.strip():
@@ -98,6 +113,8 @@ def supports_drawtext_align() -> bool:
             ["ffmpeg", "-hide_banner", "-h", "filter=drawtext"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=5,
         )
         return "text_align" in res.stdout
@@ -285,6 +302,7 @@ def trim_video(
     overlay_font: Path | None = None,
 ) -> tuple[list[tuple[int, Path]], int]:
     """Split video into fixed-interval segments. Returns (list of (part_num, path), total_parts)."""
+    configure_stdio()
     duration = probe_duration(input_path)
     raw_parts = math.ceil(duration / interval)
 
@@ -383,7 +401,7 @@ def trim_video(
                 crf=crf,
                 drawtext_filter=drawtext_filter,
             )
-            res = subprocess.run(cmd, capture_output=True, text=True)
+            res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
             if res.returncode != 0:
                 raise RuntimeError(
                     f"ffmpeg failed on part {part_num}: {res.stderr.strip()}"
@@ -764,6 +782,7 @@ def parse_args() -> argparse.Namespace:
 
 
 def main() -> int:
+    configure_stdio()
     args = parse_args()
 
     if args.interval <= 0:

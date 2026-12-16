@@ -151,9 +151,13 @@ class JobManager:
 
     def _run_worker(self, cmd: list[str]) -> None:
         try:
+            env = os.environ.copy()
+            env["PYTHONUTF8"] = "1"
+            env["PYTHONIOENCODING"] = "utf-8:replace"
             proc = subprocess.Popen(
                 cmd,
                 cwd=str(SCRIPT_DIR),
+                env=env,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
@@ -349,7 +353,7 @@ def probe_video_info(path_str: str) -> dict[str, Any]:
         "json",
         str(path),
     ]
-    res = subprocess.run(cmd, capture_output=True, text=True)
+    res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if res.returncode != 0:
         raise RuntimeError(res.stderr.strip() or "ffprobe failed")
 
@@ -681,6 +685,13 @@ class UIHandler(BaseHTTPRequestHandler):
 
 
 def main() -> int:
+    for stream in (sys.stdout, sys.stderr):
+        if stream is not None and hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
     parser = argparse.ArgumentParser(description="Run the videoTrimmer local web UI.")
     parser.add_argument("--host", default="127.0.0.1", help="Host to bind (default: 127.0.0.1)")
     parser.add_argument("--port", type=int, default=8765, help="Port to listen on (default: 8765)")
